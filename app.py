@@ -30,25 +30,24 @@ def get_live_choghadiya(dt_ist, lat=20.3893, lon=72.9106):
     sunrise = s_today["sunrise"]
     sunset = s_today["sunset"]
 
-    # Python weekday(): Monday=0 ... Sunday=6
     day_sequences = {
-        6: ["Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg"],  # રવિ
-        0: ["Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit"],  # સોમ
-        1: ["Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog"],  # મંગળ
-        2: ["Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh"],  # બુધ
-        3: ["Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh"],  # ગુરુ
-        4: ["Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal"],  # શુક્ર
-        5: ["Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal"],  # શનિ
+        6: ["Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg"],
+        0: ["Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit"],
+        1: ["Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog"],
+        2: ["Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh"],
+        3: ["Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal", "Shubh"],
+        4: ["Chal", "Labh", "Amrit", "Kaal", "Shubh", "Rog", "Udveg", "Chal"],
+        5: ["Kaal", "Shubh", "Rog", "Udveg", "Chal", "Labh", "Amrit", "Kaal"],
     }
 
     night_sequences = {
-        6: ["Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh"],  # રવિ
-        0: ["Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal"],  # સોમ
-        1: ["Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal"],  # મંગળ
-        2: ["Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg"],  # બુધ
-        3: ["Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit"],  # ગુરુ
-        4: ["Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog"],  # શુક્ર
-        5: ["Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh"],  # શનિ
+        6: ["Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh"],
+        0: ["Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal"],
+        1: ["Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal"],
+        2: ["Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg"],
+        3: ["Amrit", "Chal", "Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit"],
+        4: ["Rog", "Kaal", "Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog"],
+        5: ["Labh", "Udveg", "Shubh", "Amrit", "Chal", "Rog", "Kaal", "Labh"],
     }
 
     guj_map = {
@@ -98,7 +97,7 @@ def get_gann_near_level(price, tolerance_pct=0.35):
     if not price or price <= 0:
         return "-"
     root = math.sqrt(price)
-    nearest_step = round(root * 4) / 4  # 45° (0.25) અને 90° (0.50) સ્ટેપ્સ
+    nearest_step = round(root * 4) / 4
     gann_lvl = nearest_step**2
     diff_pct = abs(price - gann_lvl) / gann_lvl * 100
     if diff_pct <= tolerance_pct:
@@ -159,4 +158,118 @@ def get_nifty_top_10():
     ]
 
     tickers = [s["Ticker"] for s in stocks_info]
-    hist_data = yf.download(
+    hist_data = yf.download(tickers, period="5d", interval="1d", progress=False)[
+        "Close"
+    ]
+
+    rows = []
+    price_lookup = {}
+    for stock in stocks_info:
+        t = stock["Ticker"]
+        series = hist_data[t].dropna()
+
+        if len(series) >= 2:
+            prev_close = series.iloc[-2]
+            curr_price = float(series.iloc[-1])
+            pct_change = ((curr_price - prev_close) / prev_close) * 100
+            price_lookup[t] = curr_price
+
+            rows.append({
+                "Company": stock["Company"],
+                "Ticker": t,
+                "Weightage": stock["Weightage"],
+                "Live Price (₹)": round(curr_price, 2),
+                "Change %": f"{pct_change:+.2f}%",
+                "Gann Sq9": get_gann_near_level(curr_price),
+            })
+
+    return pd.DataFrame(rows), price_lookup
+
+
+# Streamlit UI
+st.set_page_config(page_title="Nifty Astro-Finance", layout="wide")
+st.title("🌟 Nifty Live Price & Astro Insights")
+
+IST = ZoneInfo("Asia/Kolkata")
+now_ist = datetime.now(IST)
+today = now_ist.strftime("%Y-%m-%d")
+curr_time = now_ist.strftime("%H:%M:%S")
+
+col1, col2 = st.columns([1, 2])
+
+with col1:
+    st.header("📅 Today's Astro Info")
+    st.write(f"**Date:** {today}")
+    st.write(f"**Current Time (IST):** {curr_time}")
+
+    moolank = get_moolank(today)
+    bhagyank = get_bhagyank(today)
+
+    st.success(f"🔢 આજનો મુલાંક: {moolank}")
+    st.success(f"💎 આજનો ભાગ્યાંક: {bhagyank}")
+
+    chog_name, is_auspicious, chog_window, chog_period = get_live_choghadiya(
+        now_ist
+    )
+    if is_auspicious:
+        st.info(
+            f"🕒 **ચોઘડિયું ({chog_period}):** **{chog_name}** ({chog_window}) — અનુકૂળ સમય"
+        )
+    else:
+        st.warning(
+            f"🕒 **ચોઘડિયું ({chog_period}):** **{chog_name}** ({chog_window}) — સાવચેતી રાખવી"
+        )
+
+with col2:
+    st.header("📈 Nifty Top 10 Live (By Weightage)")
+    df_prices, price_lookup = get_nifty_top_10()
+    st.dataframe(df_prices, use_container_width=True, hide_index=True)
+
+# 5. સ્ટોક અનુકૂળતા (મુલાંક + ભાગ્યાંક + Gann Confluence)
+st.header("🎯 આજ માટે અનુકૂળ સ્ટોક્સ (Based on Numerology)")
+
+logic_map = {
+    1: ["RELIANCE.NS", "SBIN.NS"],
+    2: ["HDFCBANK.NS", "ICICIBANK.NS", "KOTAKBANK.NS"],
+    3: ["LT.NS", "AXISBANK.NS"],
+    5: ["INFY.NS", "BHARTIARTL.NS"],
+    8: ["M&M.NS", "SBIN.NS"],
+}
+
+moolank_stocks = logic_map.get(moolank, [])
+bhagyank_stocks = logic_map.get(bhagyank, [])
+
+st.subheader(f"મુલાંક {moolank} મુજબ આજના લકી સ્ટોક્સ:")
+if moolank_stocks:
+    for stock in moolank_stocks:
+        gann_tag = get_gann_near_level(price_lookup.get(stock, 0))
+        gann_msg = (
+            f" | 📐 Gann Sq9: **{gann_tag}**" if "🎯" in gann_tag else ""
+        )
+        st.write(
+            f"✅ **{stock}** - આ સ્ટોક માટે આજનો સમય અને તારીખ અનુકૂળ જણાય છે.{gann_msg}"
+        )
+else:
+    st.write(
+        "ℹ️ આજના મુલાંક માટે લિસ્ટમાં કોઈ ચોક્કસ સ્ટોક નથી — **NIFTY 50 INDEX** પર ફોકસ રાખવું."
+    )
+
+if bhagyank != moolank:
+    st.subheader(f"ભાગ્યાંક {bhagyank} મુજબ સપોર્ટિંગ સ્ટોક્સ:")
+    if bhagyank_stocks:
+        for stock in bhagyank_stocks:
+            gann_tag = get_gann_near_level(price_lookup.get(stock, 0))
+            gann_msg = (
+                f" | 📐 Gann Sq9: **{gann_tag}**" if "🎯" in gann_tag else ""
+            )
+            st.write(
+                f"🔹 **{stock}** - ભાગ્યાંક {bhagyank} મુજબ સપોર્ટિંગ મૂવમેન્ટ સંભવ.{gann_msg}"
+            )
+    else:
+        st.write(
+            f"ℹ️ ભાગ્યાંક {bhagyank} માટે કોઈ અલગ સ્ટોક મેપ થયેલ નથી."
+        )
+
+if st.button("Refresh Data"):
+    st.cache_data.clear()
+    st.rerun()
