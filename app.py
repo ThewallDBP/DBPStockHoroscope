@@ -267,7 +267,7 @@ if bhagyank != moolank:
             )
     else:
         st.write(
-            f"ℹ️ ભાગ્યાંક {bhagyank} માટે કોઈ અલગ સ્ટોક મેપ થયેલ નથી."
+            f"ℹ️ ભાગ્યાંક {bhagyank} માટે કોઈ અલગ સ્ટોક મેચ થયેલ નથી."
         )
 
 if st.button("Refresh Data"):
