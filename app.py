@@ -273,63 +273,141 @@ if bhagyank != moolank:
 if st.button("Refresh Data"):
     st.cache_data.clear()
     st.rerun()
+
 import datetime
-import ephem
+import math
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 
+
+def julian_day(dt: datetime.datetime) -> float:
+    """Convert UTC datetime to Julian Day."""
+    a = (14 - dt.month) // 12
+    y = dt.year + 4800 - a
+    m = dt.month + 12 * a - 3
+    jdn = (
+        dt.day
+        + (153 * m + 2) // 5
+        + 365 * y
+        + y // 4
+        - y // 100
+        + y // 400
+        - 32045
+    )
+    day_fraction = (dt.hour - 12) / 24.0 + dt.minute / 1440.0 + dt.second / 86400.0
+    return jdn + day_fraction
+
+
+def moon_illumination(dt: datetime.datetime) -> float:
+    """Return lunar illuminated fraction (0.0 = New Moon, 1.0 = Full Moon)."""
+    jd = julian_day(dt)
+    T = (jd - 2451545.0) / 36525.0
+
+    # Mean elongation of the Moon (degrees)
+    D = (
+        297.8501921
+        + 445267.1114034 * T
+        - 0.0018819 * T**2
+        + T**3 / 545868.0
+        - T**4 / 113065000.0
+    )
+    # Sun's mean anomaly (degrees)
+    M = 357.5291092 + 35999.0502909 * T - 0.0001536 * T**2 + T**3 / 24490000.0
+    # Moon's mean anomaly (degrees)
+    M_prime = (
+        134.9633964
+        + 477198.8675055 * T
+        + 0.0087414 * T**2
+        + T**3 / 69699.0
+        - T**4 / 14712000.0
+    )
+
+    D_rad, M_rad, Mp_rad = map(math.radians, (D, M, M_prime))
+
+    # Phase angle (degrees)
+    i = (
+        180.0
+        - (D % 360.0)
+        - 6.289 * math.sin(Mp_rad)
+        + 2.100 * math.sin(M_rad)
+        - 1.274 * math.sin(2 * D_rad - Mp_rad)
+        - 0.658 * math.sin(2 * D_rad)
+        - 0.214 * math.sin(2 * Mp_rad)
+        - 0.110 * math.sin(D_rad)
+    )
+    return (1.0 + math.cos(math.radians(i))) / 2.0
+
+
+def solar_ecliptic_longitude(dt: datetime.datetime) -> float:
+    """Return apparent solar ecliptic longitude in degrees [0, 360)."""
+    jd = julian_day(dt)
+    n = jd - 2451545.0
+    L = (280.460 + 0.9856474 * n) % 360.0
+    g = math.radians((357.528 + 0.9856003 * n) % 360.0)
+    lam = L + 1.915 * math.sin(g) + 0.020 * math.sin(2 * g)
+    return lam % 360.0
+
+
+def find_seasonal_events(
+    start_dt: datetime.datetime, end_dt: datetime.datetime
+) -> list[tuple[datetime.datetime, str]]:
+    """Detect Equinoxes and Solstices by tracking solar ecliptic longitude crossings."""
+    targets = [
+        (0.0, "Vernal Equinox"),
+        (90.0, "Longest Day (Summer Solstice)"),
+        (180.0, "Autumnal Equinox"),
+        (270.0, "Longest Night (Winter Solstice)"),
+    ]
+    events = []
+    step = datetime.timedelta(hours=6)
+    curr = start_dt
+    prev_lon = solar_ecliptic_longitude(curr)
+
+    while curr <= end_dt:
+        nxt = curr + step
+        curr_lon = solar_ecliptic_longitude(nxt)
+        for deg, label in targets:
+            # Handle 360 -> 0 wrap-around for Vernal Equinox
+            if deg == 0.0:
+                crossed = prev_lon > 350.0 and curr_lon < 10.0
+            else:
+                crossed = prev_lon <= deg < curr_lon
+            if crossed:
+                events.append((nxt, label))
+        prev_lon = curr_lon
+        curr = nxt
+    return events
+
+
 # 1. Configuration
 start_date = datetime.datetime(1986, 2, 1)
-num_54_day_cycles = 14  # ~2 years (14 * 54 = 756 days); adjust as needed
+num_54_day_cycles = 14  # 14 * 54 = 756 days (~2 years)
 total_days = num_54_day_cycles * 54
 end_date = start_date + datetime.timedelta(days=total_days)
 
-# 2. Generate daily lunar illumination curve (0.0 = New Moon, 1.0 = Full Moon)
+# 2. Generate daily lunar illumination curve
 dates = [start_date + datetime.timedelta(days=i) for i in range(total_days + 1)]
-illumination = []
+illumination = np.array([moon_illumination(d) for d in dates])
 
-moon = ephem.Moon()
-for d in dates:
-    moon.compute(d)
-    illumination.append(moon.phase / 100.0)
+# 3. Detect Full Moons (local maxima) & New Moons (local minima)
+full_moons = [
+    dates[i]
+    for i in range(1, len(illumination) - 1)
+    if illumination[i] > illumination[i - 1]
+    and illumination[i] >= illumination[i + 1]
+    and illumination[i] > 0.95
+]
+new_moons = [
+    dates[i]
+    for i in range(1, len(illumination) - 1)
+    if illumination[i] < illumination[i - 1]
+    and illumination[i] <= illumination[i + 1]
+    and illumination[i] < 0.05
+]
 
-# 3. Find exact Full Moons and New Moons in the range
-full_moons = []
-new_moons = []
-
-curr = ephem.Date(start_date)
-end_ephem = ephem.Date(end_date)
-
-while curr < end_ephem:
-    fm = ephem.next_full_moon(curr)
-    if fm < end_ephem:
-        full_moons.append(fm.datetime())
-    curr = fm + 1
-
-curr = ephem.Date(start_date)
-while curr < end_ephem:
-    nm = ephem.next_new_moon(curr)
-    if nm < end_ephem:
-        new_moons.append(nm.datetime())
-    curr = nm + 1
-
-# 4. Find Equinoxes & Solstices (Longest Day / Longest Night in Northern Hemisphere)
-events = []
-curr = ephem.Date(start_date)
-
-while curr < end_ephem:
-    candidates = [
-        (ephem.next_vernal_equinox(curr), "Vernal Equinox"),
-        (ephem.next_summer_solstice(curr), "Longest Day (Summer Solstice)"),
-        (ephem.next_autumnal_equinox(curr), "Autumnal Equinox"),
-        (ephem.next_winter_solstice(curr), "Longest Night (Winter Solstice)"),
-    ]
-    # Pick the earliest upcoming seasonal event
-    next_event_date, label = min(candidates, key=lambda x: x[0])
-    if next_event_date < end_ephem:
-        events.append((next_event_date.datetime(), label))
-    curr = next_event_date + 1
+# 4. Find Equinoxes & Solstices
+events = find_seasonal_events(start_date, end_date)
 
 # 5. Generate 54-day interval markers from 01.02.1986
 intervals_54 = [
@@ -340,7 +418,6 @@ intervals_54 = [
 # 6. Plotting
 fig, ax = plt.subplots(figsize=(16, 6))
 
-# Plot Moon Illumination Wave
 ax.plot(
     dates,
     illumination,
@@ -350,7 +427,6 @@ ax.plot(
 )
 ax.fill_between(dates, illumination, color="#2b5c8f", alpha=0.12)
 
-# Plot Full Moon & New Moon points
 ax.scatter(
     full_moons,
     [1.0] * len(full_moons),
@@ -369,7 +445,6 @@ ax.scatter(
     label="No Moon (New Moon)",
 )
 
-# Plot 54-day vertical grid/lines
 for idx, dt in enumerate(intervals_54):
     ax.axvline(dt, color="purple", linestyle="--", alpha=0.6, linewidth=1.2)
     ax.text(
@@ -383,7 +458,6 @@ for idx, dt in enumerate(intervals_54):
         color="purple",
     )
 
-# Plot Equinoxes & Solstices vertical lines
 event_colors = {
     "Vernal Equinox": "#27ae60",
     "Autumnal Equinox": "#d35400",
@@ -410,7 +484,6 @@ for dt, label in events:
         fontweight="bold",
     )
 
-# Formatting
 ax.set_ylim(-0.22, 1.18)
 ax.set_xlim(start_date, end_date)
 ax.set_ylabel("Lunar Illumination Fraction")
@@ -421,17 +494,15 @@ ax.set_title(
     fontweight="bold",
 )
 
-# Format X-axis to display 54-day interval ticks explicitly
 ax.set_xticks(intervals_54)
 ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%Y"))
 plt.xticks(rotation=45, ha="right", fontsize=9)
-
-# Add dummy entry in legend for 54-day line
 ax.plot([], [], color="purple", linestyle="--", label="54-Day Multiple (Half of 108)")
 
 ax.legend(loc="upper right", bbox_to_anchor=(1.0, 1.0), ncol=2, fontsize=8.5, framealpha=0.9)
 ax.grid(axis="y", linestyle=":", alpha=0.5)
-
 plt.tight_layout()
-plt.show()
+
+# For Streamlit, use st.pyplot(fig) instead of plt.show()
+# st.pyplot(fig)
 
