@@ -273,3 +273,165 @@ if bhagyank != moolank:
 if st.button("Refresh Data"):
     st.cache_data.clear()
     st.rerun()
+import datetime
+import ephem
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import numpy as np
+
+# 1. Configuration
+start_date = datetime.datetime(1986, 2, 1)
+num_54_day_cycles = 14  # ~2 years (14 * 54 = 756 days); adjust as needed
+total_days = num_54_day_cycles * 54
+end_date = start_date + datetime.timedelta(days=total_days)
+
+# 2. Generate daily lunar illumination curve (0.0 = New Moon, 1.0 = Full Moon)
+dates = [start_date + datetime.timedelta(days=i) for i in range(total_days + 1)]
+illumination = []
+
+moon = ephem.Moon()
+for d in dates:
+    moon.compute(d)
+    illumination.append(moon.phase / 100.0)
+
+# 3. Find exact Full Moons and New Moons in the range
+full_moons = []
+new_moons = []
+
+curr = ephem.Date(start_date)
+end_ephem = ephem.Date(end_date)
+
+while curr < end_ephem:
+    fm = ephem.next_full_moon(curr)
+    if fm < end_ephem:
+        full_moons.append(fm.datetime())
+    curr = fm + 1
+
+curr = ephem.Date(start_date)
+while curr < end_ephem:
+    nm = ephem.next_new_moon(curr)
+    if nm < end_ephem:
+        new_moons.append(nm.datetime())
+    curr = nm + 1
+
+# 4. Find Equinoxes & Solstices (Longest Day / Longest Night in Northern Hemisphere)
+events = []
+curr = ephem.Date(start_date)
+
+while curr < end_ephem:
+    candidates = [
+        (ephem.next_vernal_equinox(curr), "Vernal Equinox"),
+        (ephem.next_summer_solstice(curr), "Longest Day (Summer Solstice)"),
+        (ephem.next_autumnal_equinox(curr), "Autumnal Equinox"),
+        (ephem.next_winter_solstice(curr), "Longest Night (Winter Solstice)"),
+    ]
+    # Pick the earliest upcoming seasonal event
+    next_event_date, label = min(candidates, key=lambda x: x[0])
+    if next_event_date < end_ephem:
+        events.append((next_event_date.datetime(), label))
+    curr = next_event_date + 1
+
+# 5. Generate 54-day interval markers from 01.02.1986
+intervals_54 = [
+    start_date + datetime.timedelta(days=54 * i)
+    for i in range(num_54_day_cycles + 1)
+]
+
+# 6. Plotting
+fig, ax = plt.subplots(figsize=(16, 6))
+
+# Plot Moon Illumination Wave
+ax.plot(
+    dates,
+    illumination,
+    color="#2b5c8f",
+    linewidth=2,
+    label="Moon Illumination (1 = Full, 0 = New)",
+)
+ax.fill_between(dates, illumination, color="#2b5c8f", alpha=0.12)
+
+# Plot Full Moon & New Moon points
+ax.scatter(
+    full_moons,
+    [1.0] * len(full_moons),
+    color="#f5b041",
+    edgecolors="black",
+    zorder=5,
+    s=50,
+    label="Full Moon",
+)
+ax.scatter(
+    new_moons,
+    [0.0] * len(new_moons),
+    color="#1c2833",
+    zorder=5,
+    s=50,
+    label="No Moon (New Moon)",
+)
+
+# Plot 54-day vertical grid/lines
+for idx, dt in enumerate(intervals_54):
+    ax.axvline(dt, color="purple", linestyle="--", alpha=0.6, linewidth=1.2)
+    ax.text(
+        dt,
+        1.04,
+        f"+{idx*54}d",
+        rotation=90,
+        verticalalignment="bottom",
+        horizontalalignment="center",
+        fontsize=8,
+        color="purple",
+    )
+
+# Plot Equinoxes & Solstices vertical lines
+event_colors = {
+    "Vernal Equinox": "#27ae60",
+    "Autumnal Equinox": "#d35400",
+    "Longest Day (Summer Solstice)": "#e74c3c",
+    "Longest Night (Winter Solstice)": "#2980b9",
+}
+
+plotted_labels = set()
+for dt, label in events:
+    lbl = label if label not in plotted_labels else None
+    plotted_labels.add(label)
+    ax.axvline(
+        dt, color=event_colors[label], linestyle="-", linewidth=1.8, alpha=0.85, label=lbl
+    )
+    ax.text(
+        dt,
+        -0.06,
+        label.split(" (")[0],
+        rotation=90,
+        verticalalignment="top",
+        horizontalalignment="center",
+        fontsize=8,
+        color=event_colors[label],
+        fontweight="bold",
+    )
+
+# Formatting
+ax.set_ylim(-0.22, 1.18)
+ax.set_xlim(start_date, end_date)
+ax.set_ylabel("Lunar Illumination Fraction")
+ax.set_title(
+    f"Lunar Cycle, Equinoxes/Solstices & 54-Day Intervals (from {start_date.strftime('%d.%m.%Y')})",
+    pad=25,
+    fontsize=13,
+    fontweight="bold",
+)
+
+# Format X-axis to display 54-day interval ticks explicitly
+ax.set_xticks(intervals_54)
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%Y"))
+plt.xticks(rotation=45, ha="right", fontsize=9)
+
+# Add dummy entry in legend for 54-day line
+ax.plot([], [], color="purple", linestyle="--", label="54-Day Multiple (Half of 108)")
+
+ax.legend(loc="upper right", bbox_to_anchor=(1.0, 1.0), ncol=2, fontsize=8.5, framealpha=0.9)
+ax.grid(axis="y", linestyle=":", alpha=0.5)
+
+plt.tight_layout()
+plt.show()
+
